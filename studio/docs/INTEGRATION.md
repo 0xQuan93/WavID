@@ -272,15 +272,19 @@ square and the largest thing in the view. `CardResolve` does that with
   (`profile.imageUrl`, https only) sit at the bottom-left, above the stream
   strip. If no X handle was observed, the Audius handle is shown and is not
   labeled as X.
-- The stream strip is marked **Host-supplied**. This card does not invent a
-  Spotify stream count, settlement bonus, or earnings figure. A matched Main
-  Event win/loss record can be named underneath, with the note that it does
-  not shape the ID.
+- The stream strip is host chrome. Pass `hostStreamEquivalent` when WaveWarz has
+  a settlement stream count. Omit it (or pass `null`) to keep the
+  **Host-supplied** placeholder. `resolveHostStreamStrip` in
+  `src/card/host-metrics.mjs` accepts a non-negative safe integer, a digit
+  string, or `{ streamEquivalent|value|count, note? }`. It does not read the
+  artist observation, `totalEarningsSol`, or any other roster field. A matched
+  Main Event win/loss record can be named underneath, with the note that it
+  does not shape the ID.
 
 Redeploy `src/card/` and `src/styles.css` together. On Intelligence, mirror the
 full-bleed still, the bottom-left handle and avatar, and these anatomy-linked
-callouts. Fill the stream strip from settlement data there. Do not copy a
-made-up stream count out of the card module.
+callouts. Pass settlement data into `hostStreamEquivalent` on `CardResolve`.
+Do not invent a stream count inside the card module.
 
 ```jsx
 'use client';
@@ -296,13 +300,14 @@ export function ScanRoute() {
   return <CardScan onResolve={(card) => router.push(card.cardPath)} />;
 }
 
-export function CardRoute({ handle, artist, rosterSnapshot }) {
+export function CardRoute({ handle, artist, rosterSnapshot, streamEquivalent }) {
   const router = useRouter();
   return (
     <CardResolve
       handle={handle}
       artist={artist}
       roster={rosterSnapshot}
+      hostStreamEquivalent={streamEquivalent}
       onScan={() => router.push('/wavid/scan')}
     />
   );
@@ -333,7 +338,9 @@ Pass `artist` or `roster` when the host already has the observation. Those
 props win, and the page does not fetch over them. `roster` uses the same
 snapshot shape as `WavIdStudio`'s `initialRoster`. A matching `artist` is
 preferred when both are set. `loadRoster({ signal })` replaces the public
-loader and must return a normalized snapshot.
+loader and must return a normalized snapshot. `hostStreamEquivalent` is
+optional settlement chrome for the stream strip; omit it when the host has
+no count.
 
 When neither `artist` nor `roster` is set, `fixtureBaseUrl` still loads the
 four frozen examples first. That collection stays the fast offline path.

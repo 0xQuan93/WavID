@@ -107,3 +107,6 @@ Those boundaries are part of the implementation, not merely this checklist.
   no QR square. The card page links to `https://audius.co/<handle>` only when
   that handle is present, and can play public Audius songs from the observation.
   The export reuses the portable definition and does not change material-v1.
+- `CardResolve` accepts optional `hostStreamEquivalent` for the Spotify stream
+  strip. The standalone demo leaves it empty (`Host-supplied`). The helper does
+  not invent a count from the public observation.

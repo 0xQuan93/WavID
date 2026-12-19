@@ -4,6 +4,7 @@ import { WavIdRenderer, usePreparedWavIdFrame } from '../renderer';
 import { fetchPublicRoster, loadFrozenRoster } from '../studio/roster.mjs';
 import { buildAnatomyCallouts, calloutLabelBox, readCardIdentity, visibleCallouts } from './callouts.mjs';
 import { CARD_POSTER_FRAME } from './face.mjs';
+import { resolveHostStreamStrip } from './host-metrics.mjs';
 import { findCardArtist, resolveCardArtist } from './match.mjs';
 import { resolveAudiusProfile } from './payload.mjs';
 import { resolveAudiusTrack, tracksForArtist } from './playback.mjs';
@@ -190,6 +191,7 @@ export function CardResolve({
   fixtureBaseUrl = null,
   loadRoster = null,
   blockedReason = '',
+  hostStreamEquivalent = null,
   onScan,
   onStudio,
 }) {
@@ -272,6 +274,7 @@ export function CardResolve({
   }, [resolved.ok, resolved.handle, resolved.artistKey, artist, roster, fixtureBaseUrl]);
 
   const identity = resolved.ok && matched ? readCardIdentity(matched) : { x: null, avatar: null, main: null };
+  const streamStrip = resolveHostStreamStrip(hostStreamEquivalent);
   return <div className="wavid-card card-focal" data-layout="id-focal">
     <div className="card-stage">
       {resolved.ok && canPreview && <CardArt artist={matched} roster={snapshot} />}
@@ -307,12 +310,12 @@ export function CardResolve({
               </p>
             </div>
           </div>
-          <section className="card-stream card-glass" aria-label="Stream equivalent">
+          <section className="card-stream card-glass" aria-label="Stream equivalent" data-host-stream={streamStrip.supplied ? 'supplied' : 'empty'}>
             <div className="card-stream-main">
               <div>
-                <span className="eyebrow">Spotify stream equivalent</span>
-                <p className="card-host-metric">Host-supplied</p>
-                <p className="card-note">No settlement stream count is in this observation.</p>
+                <span className="eyebrow">{streamStrip.eyebrow}</span>
+                <p className="card-host-metric">{streamStrip.metric}</p>
+                <p className="card-note">{streamStrip.note}</p>
               </div>
               <div className="card-foot-action">
                 <a className="primary-button card-cta" href={profile.audiusUrl}>Open Audius profile</a>
