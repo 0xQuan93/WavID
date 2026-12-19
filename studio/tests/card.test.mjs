@@ -5,6 +5,7 @@ import { artistKeyFromMusicLink } from '../src/battle/observe.mjs';
 import { describeProvenance, generateDefinition, normalizeRoster } from '../src/core/index.mjs';
 import { buildAnatomyCallouts, readCardIdentity, visibleCallouts } from '../src/card/callouts.mjs';
 import { cardFaceForArtist, cardFaceLayout, cardKitReadme } from '../src/card/face.mjs';
+import { formatStreamEquivalent, resolveHostStreamStrip } from '../src/card/host-metrics.mjs';
 import { resolveCardArtist, shouldFetchPublicRoster } from '../src/card/match.mjs';
 import { cardWaveLayer } from '../src/card/render-card.mjs';
 import { playbackFromResolve, tracksForArtist } from '../src/card/playback.mjs';
@@ -583,7 +584,10 @@ test('card resolve keeps the material still as the focal plane and the HUD as gl
   assert.match(jsx, /className="card-key"/);
   assert.match(jsx, /className="card-identity"/);
   assert.match(jsx, /className="card-stream card-glass"/);
-  assert.match(jsx, /Host-supplied/);
+  assert.match(jsx, /hostStreamEquivalent/);
+  assert.match(jsx, /resolveHostStreamStrip/);
+  assert.match(jsx, /data-host-stream=\{streamStrip\.supplied \? 'supplied' : 'empty'\}/);
+  assert.match(jsx, /streamStrip\.metric/);
   assert.match(jsx, /onPointerDown/);
   assert.match(jsx, /onPointerUp/);
   assert.match(jsx, /onFocus/);
@@ -615,6 +619,44 @@ test('card resolve keeps the material still as the focal plane and the HUD as gl
   assert.match(focal, /prefers-reduced-motion:\s*reduce/);
   assert.match(focal, /prefers-reduced-transparency:\s*reduce/);
   assert.match(css, /\.wavid-card \.viewfinder/);
+});
+
+test('host stream strip accepts settlement counts and never invents them from the observation', async () => {
+  const empty = resolveHostStreamStrip(null);
+  assert.equal(empty.supplied, false);
+  assert.equal(empty.metric, 'Host-supplied');
+  assert.match(empty.note, /No settlement stream count/);
+  assert.equal(empty.count, null);
+
+  assert.equal(formatStreamEquivalent(111535), '111,535');
+  assert.deepEqual(resolveHostStreamStrip(111535), {
+    supplied: true,
+    eyebrow: 'Spotify stream equivalent',
+    metric: '111,535',
+    note: 'Host settlement figure. It does not shape material-v1.',
+    count: 111535,
+  });
+  assert.equal(resolveHostStreamStrip('2500').metric, '2,500');
+  assert.equal(resolveHostStreamStrip({ streamEquivalent: 42, note: '  WaveWarz settlement  ' }).note, 'WaveWarz settlement');
+  assert.equal(resolveHostStreamStrip({ value: 7 }).count, 7);
+  assert.equal(resolveHostStreamStrip({ count: 9 }).count, 9);
+
+  for (const bad of [undefined, '', '12.5', '-1', -3, 1.5, Number.NaN, Number.POSITIVE_INFINITY, {}, { streamEquivalent: -1 }, { note: 'only' }, { streamEquivalent: '1e3' }]) {
+    assert.equal(resolveHostStreamStrip(bad).supplied, false, String(bad));
+  }
+  assert.equal(resolveHostStreamStrip({ streamEquivalent: 1, note: 'x'.repeat(161) }).note, 'Host settlement figure. It does not shape material-v1.');
+
+  const god = JSON.parse(await readFile(new URL('../public/fixtures/godcloud.json', import.meta.url), 'utf8')).source.artist;
+  assert.ok(Number.isFinite(god.mainEvent?.totalEarningsSol));
+  assert.equal(resolveHostStreamStrip(god).supplied, false);
+  assert.equal(resolveHostStreamStrip(god.mainEvent).supplied, false);
+  assert.equal(resolveHostStreamStrip(god.mainEvent.totalEarningsSol).supplied, false);
+  assert.equal(resolveHostStreamStrip({ streamEquivalent: god.mainEvent.totalEarningsSol }).supplied, false);
+
+  const jsx = await readFile(new URL('../src/card/CardResolve.jsx', import.meta.url), 'utf8');
+  assert.doesNotMatch(jsx, /totalEarningsSol/);
+  assert.doesNotMatch(jsx, /mainEvent\.total/);
+  assert.match(jsx, /hostStreamEquivalent = null/);
 });
 
 test('anatomy callouts follow the song-to-band ledger and skip settlement inventions', async () => {
