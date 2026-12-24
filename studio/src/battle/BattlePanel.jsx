@@ -1,5 +1,5 @@
 import React, { Component, useEffect, useMemo, useState } from 'react';
-import { generateDefinition } from '../core/index.mjs';
+import { checkpointForArtist, generateDefinition } from '../core/index.mjs';
 import { WavIdRenderer, usePreparedWavIdFrame } from '../renderer';
 import { createLiveBattlePoller } from './poll.mjs';
 import {
@@ -26,15 +26,14 @@ class BattleBoundary extends Component {
 }
 
 function BattleForm({ artist, roster, title }) {
-  const held = roster?.checkpoints?.[artist.artistKey];
-  const checkedAt = held?.checkedAt || roster?.checkedAt || roster?.retrievedAt;
-  const rosterSnapshotSha256 = held?.rosterSnapshotSha256 || roster?.snapshotSha256;
-  const sources = held?.sources || roster?.sources;
+  const frozen = useMemo(() => checkpointForArtist(roster, artist), [roster, artist]);
   const definition = useMemo(() => {
-    try { return generateDefinition(artist, { checkedAt, rosterSnapshotSha256, sources }); }
+    if (!frozen) return null;
+    try { return generateDefinition(artist, frozen); }
     catch { return null; }
-  }, [artist, checkedAt, rosterSnapshotSha256, sources]);
+  }, [artist, frozen]);
   const { prepared, error } = usePreparedWavIdFrame(definition?.props, POSTER_FRAME);
+  if (!frozen) return <p className="battle-quiet">This roster snapshot has no frozen observation time.</p>;
   if (!definition || error) return <p className="battle-quiet">This snapshot could not generate a material-v1 form.</p>;
   return <div className="battle-stage">
     {prepared

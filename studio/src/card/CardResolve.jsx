@@ -1,13 +1,15 @@
 import React, { Component, useEffect, useMemo, useRef, useState } from 'react';
-import { generateDefinition } from '../core/index.mjs';
+import { checkpointForArtist, generateDefinition } from '../core/index.mjs';
 import { WavIdRenderer, usePreparedWavIdFrame } from '../renderer';
 import { fetchPublicRoster, loadFrozenRoster } from '../studio/roster.mjs';
 import { buildAnatomyCallouts, calloutLabelBox, readCardIdentity, visibleCallouts } from './callouts.mjs';
 import { CARD_POSTER_FRAME } from './face.mjs';
 import { resolveHostStreamStrip } from './host-metrics.mjs';
-import { findCardArtist, resolveCardArtist } from './match.mjs';
+import { CARD_ROSTER_TIMEOUT_MS, findCardArtist, resolveCardArtist, shouldFetchPublicRoster } from './match.mjs';
 import { resolveAudiusProfile } from './payload.mjs';
 import { resolveAudiusTrack, tracksForArtist } from './playback.mjs';
+
+const MISSING_CHECKPOINT = 'This page needs a frozen observation time to draw the material-v1 preview. Pass a roster snapshot with checkedAt, or an explicit checkpoint.';
 
 class PreviewBoundary extends Component {
   state = { error: null };
@@ -105,26 +107,29 @@ function AnatomyCallouts({ callouts, reveal, setReveal, frameRef }) {
   </>;
 }
 
-function CardArt({ artist, roster }) {
-  const held = roster?.checkpoints?.[artist.artistKey];
-  const checkedAt = held?.checkedAt || roster?.checkedAt || roster?.retrievedAt;
-  const rosterSnapshotSha256 = held?.rosterSnapshotSha256 || roster?.snapshotSha256;
-  const sources = held?.sources || roster?.sources;
+function CardArt({ artist, roster, checkpoint = null }) {
+  const frozen = useMemo(
+    () => checkpointForArtist(roster, artist, checkpoint),
+    [roster, artist, checkpoint],
+  );
   const definition = useMemo(() => {
+    if (!frozen) return null;
     try {
-      return generateDefinition(artist, { checkedAt, rosterSnapshotSha256, sources });
+      return generateDefinition(artist, frozen);
     } catch {
       return null;
     }
-  }, [artist, checkedAt, rosterSnapshotSha256, sources]);
+  }, [artist, frozen]);
   const callouts = useMemo(() => (definition ? buildAnatomyCallouts(definition) : []), [definition]);
   const [reveal, setReveal] = useState(null);
   const frameRef = useRef(null);
   const { prepared, error } = usePreparedWavIdFrame(definition?.props, CARD_POSTER_FRAME);
   useEffect(() => { setReveal(null); }, [definition]);
-  const pending = !definition || error
-    ? 'This observation could not generate a material-v1 preview.'
-    : (prepared ? '' : 'Preparing the WavID preview…');
+  const pending = !frozen
+    ? MISSING_CHECKPOINT
+    : (!definition || error
+      ? 'This observation could not generate a material-v1 preview.'
+      : (prepared ? '' : 'Preparing the WavID preview…'));
   return <div className="card-art">
     <div
       className="card-art-frame"
@@ -188,6 +193,7 @@ export function CardResolve({
   handle = '',
   artist = null,
   roster = null,
+  checkpoint = null,
   fixtureBaseUrl = null,
   loadRoster = null,
   blockedReason = '',
@@ -212,6 +218,7 @@ export function CardResolve({
   const matched = decision.artist;
   const profile = decision.profile;
   const canPreview = decision.canPreview;
+  const frozen = canPreview ? checkpointForArtist(snapshot, matched, checkpoint) : null;
   const displayName = matched?.displayName || profile.handle || resolved.handle;
 
   useEffect(() => {
@@ -233,24 +240,45 @@ export function CardResolve({
     }
     let disposed = false;
     const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), CARD_ROSTER_TIMEOUT_MS);
     (async () => {
-      let frozen = null;
+      let frozenRoster = null;
+      const timedOutNote = 'The public roster did not respond in time. Your current collection is still available.';
       if (fixtureBaseUrl) {
         setLoadNote('Loading the frozen observation…');
         try {
-          frozen = await loadFrozenRoster(fixtureBaseUrl, controller.signal);
+          frozenRoster = await loadFrozenRoster(fixtureBaseUrl, controller.signal);
         } catch (error) {
-          if (disposed || error?.name === 'AbortError') return;
+          if (disposed) return;
+          if (error?.name === 'AbortError') {
+            setLoadNote(timedOutNote);
+            return;
+          }
         }
         if (disposed) return;
-        if (frozen && findCardArtist(frozen.artists, resolved)?.artist) {
-          heldRef.current = frozen;
-          setLoaded(frozen);
+        if (frozenRoster && findCardArtist(frozenRoster.artists, resolved)?.artist) {
+          heldRef.current = frozenRoster;
+          setLoaded(frozenRoster);
           setLoadNote('');
           return;
         }
       }
       if (disposed) return;
+      if (!shouldFetchPublicRoster({
+        artist,
+        roster,
+        frozenArtists: frozenRoster?.artists || null,
+        handle: resolved.handle,
+      })) {
+        if (frozenRoster) {
+          heldRef.current = frozenRoster;
+          setLoaded(frozenRoster);
+        }
+        setLoadNote(frozenRoster
+          ? 'No WavID observation is loaded for this handle. The profile link uses only the handle in the card URL.'
+          : 'The frozen observation could not be loaded.');
+        return;
+      }
       setLoadNote('Loading the WaveWarz roster…');
       try {
         const live = await (loadRosterRef.current || fetchPublicRoster)({ signal: controller.signal });
@@ -259,16 +287,19 @@ export function CardResolve({
         setLoaded(live);
         setLoadNote('');
       } catch (error) {
-        if (disposed || error?.name === 'AbortError') return;
-        if (frozen) {
-          heldRef.current = frozen;
-          setLoaded(frozen);
+        if (disposed) return;
+        if (frozenRoster) {
+          heldRef.current = frozenRoster;
+          setLoaded(frozenRoster);
         }
-        setLoadNote(error.message || 'The public roster could not be loaded.');
+        setLoadNote(error?.name === 'AbortError'
+          ? timedOutNote
+          : (error.message || 'The public roster could not be loaded.'));
       }
     })();
     return () => {
       disposed = true;
+      clearTimeout(timeout);
       controller.abort();
     };
   }, [resolved.ok, resolved.handle, resolved.artistKey, artist, roster, fixtureBaseUrl]);
@@ -277,7 +308,7 @@ export function CardResolve({
   const streamStrip = resolveHostStreamStrip(hostStreamEquivalent);
   return <div className="wavid-card card-focal" data-layout="id-focal">
     <div className="card-stage">
-      {resolved.ok && canPreview && <CardArt artist={matched} roster={snapshot} />}
+      {resolved.ok && canPreview && frozen && <CardArt artist={matched} roster={snapshot} checkpoint={checkpoint} />}
       <div className="card-hud">
         {(onScan || onStudio) && <div className="card-nav card-glass">
           {onScan && <button type="button" className="text-button" onClick={onScan}>Scan</button>}
@@ -293,6 +324,10 @@ export function CardResolve({
           <p>{decision.artist
             ? (decision.reason || 'This artist is not eligible for a material-v1 preview.')
             : (decision.reason || loadNote || 'No WavID observation is loaded for this handle. The profile link uses only the handle in the card URL.')}</p>
+        </div>}
+
+        {resolved.ok && canPreview && !frozen && <div className="card-empty card-glass" role="status">
+          <p>{MISSING_CHECKPOINT}</p>
         </div>}
 
         {resolved.ok && <div className="card-dock">

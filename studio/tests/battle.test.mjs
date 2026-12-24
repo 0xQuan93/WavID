@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { generateDefinition } from '../src/core/index.mjs';
+import { checkpointForArtist, generateDefinition } from '../src/core/index.mjs';
 import {
   DELAY_LABEL,
   artistKeyFromMusicLink,
@@ -272,6 +272,25 @@ test('battle observations do not change a frozen material-v1 definition', () => 
   const after = generateDefinition(artist, checkpoint).props;
   assert.deepEqual(after, before);
   assert.equal(after.anatomy.fingerprint, before.anatomy.fingerprint);
+});
+
+test('battle forms reuse checkpointForArtist from the loaded roster snapshot', async () => {
+  const artist = oxquan.source.artist;
+  const panel = await read('../src/battle/BattlePanel.jsx');
+  assert.match(panel, /checkpointForArtist/);
+  assert.match(panel, /no frozen observation time/);
+  assert.equal(checkpointForArtist({ artists: [artist] }, artist), null);
+  const live = checkpointForArtist({
+    artists: [artist],
+    checkedAt: oxquan.source.rosterCheckedAt,
+    snapshotSha256: oxquan.source.rosterSnapshotSha256,
+    sources: oxquan.source.sources,
+  }, artist);
+  assert.deepEqual(generateDefinition(artist, live).props, generateDefinition(artist, {
+    checkedAt: oxquan.source.rosterCheckedAt,
+    rosterSnapshotSha256: oxquan.source.rosterSnapshotSha256,
+    sources: oxquan.source.sources,
+  }).props);
 });
 
 test('parser rejects samples without checkedAt and keeps non-lists as failures', () => {

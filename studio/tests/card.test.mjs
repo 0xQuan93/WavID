@@ -2,11 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { artistKeyFromMusicLink } from '../src/battle/observe.mjs';
-import { describeProvenance, generateDefinition, normalizeRoster } from '../src/core/index.mjs';
+import { checkpointForArtist, createPortableExport, describeProvenance, generateDefinition, normalizeRoster } from '../src/core/index.mjs';
 import { buildAnatomyCallouts, readCardIdentity, visibleCallouts } from '../src/card/callouts.mjs';
 import { cardFaceForArtist, cardFaceLayout, cardKitReadme } from '../src/card/face.mjs';
 import { formatStreamEquivalent, resolveHostStreamStrip } from '../src/card/host-metrics.mjs';
-import { resolveCardArtist, shouldFetchPublicRoster } from '../src/card/match.mjs';
+import { CARD_ROSTER_TIMEOUT_MS, resolveCardArtist, shouldFetchPublicRoster } from '../src/card/match.mjs';
 import { cardWaveLayer } from '../src/card/render-card.mjs';
 import { playbackFromResolve, tracksForArtist } from '../src/card/playback.mjs';
 import {
@@ -586,6 +586,10 @@ test('card resolve keeps the material still as the focal plane and the HUD as gl
   assert.match(jsx, /className="card-stream card-glass"/);
   assert.match(jsx, /hostStreamEquivalent/);
   assert.match(jsx, /resolveHostStreamStrip/);
+  assert.match(jsx, /checkpointForArtist/);
+  assert.match(jsx, /CARD_ROSTER_TIMEOUT_MS/);
+  assert.match(jsx, /shouldFetchPublicRoster/);
+  assert.match(jsx, /checkpoint = null/);
   assert.match(jsx, /data-host-stream=\{streamStrip\.supplied \? 'supplied' : 'empty'\}/);
   assert.match(jsx, /streamStrip\.metric/);
   assert.match(jsx, /onPointerDown/);
@@ -619,6 +623,107 @@ test('card resolve keeps the material still as the focal plane and the HUD as gl
   assert.match(focal, /prefers-reduced-motion:\s*reduce/);
   assert.match(focal, /prefers-reduced-transparency:\s*reduce/);
   assert.match(css, /\.wavid-card \.viewfinder/);
+});
+
+test('checkpointForArtist freezes host observation time and never invents checkedAt', async () => {
+  const bundle = JSON.parse(await readFile(new URL('../public/fixtures/oxquan.json', import.meta.url), 'utf8'));
+  const artist = bundle.source.artist;
+  const checkedAt = bundle.source.rosterCheckedAt;
+  const sources = bundle.source.sources;
+  const snapshotSha256 = bundle.source.rosterSnapshotSha256;
+
+  assert.equal(checkpointForArtist(null, artist), null);
+  assert.equal(checkpointForArtist({ artists: [artist] }, artist), null);
+  assert.equal(checkpointForArtist({ artists: [artist], checkedAt: undefined }, artist), null);
+
+  const fromExplicit = checkpointForArtist(null, artist, {
+    checkedAt,
+    rosterSnapshotSha256: snapshotSha256,
+    sources,
+    revision: 1,
+    freshness: 'browser-observation',
+  });
+  assert.deepEqual(fromExplicit, {
+    checkedAt,
+    rosterSnapshotSha256: snapshotSha256,
+    sources,
+    revision: 1,
+    freshness: 'browser-observation',
+  });
+  assert.deepEqual(generateDefinition(artist, fromExplicit).props, generateDefinition(artist, {
+    checkedAt,
+    rosterSnapshotSha256: snapshotSha256,
+    sources,
+    revision: 1,
+    freshness: 'browser-observation',
+  }).props);
+
+  const fromLive = checkpointForArtist({
+    artists: [artist],
+    checkedAt,
+    snapshotSha256,
+    sources,
+  }, artist);
+  assert.deepEqual(fromLive, { checkedAt, rosterSnapshotSha256: snapshotSha256, sources });
+  assert.ok(generateDefinition(artist, fromLive));
+
+  const fromHeld = checkpointForArtist({
+    artists: [artist],
+    checkpoints: {
+      [artist.artistKey]: { checkedAt, rosterSnapshotSha256: snapshotSha256, sources },
+    },
+  }, artist);
+  assert.deepEqual(fromHeld, { checkedAt, rosterSnapshotSha256: snapshotSha256, sources });
+
+  const artistsOnlyTime = checkpointForArtist({ artists: [artist], checkedAt }, artist);
+  assert.deepEqual(artistsOnlyTime, { checkedAt, rosterSnapshotSha256: null, sources: [] });
+  assert.ok(generateDefinition(artist, artistsOnlyTime));
+
+  const retrieved = checkpointForArtist({ artists: [artist], retrievedAt: checkedAt }, artist);
+  assert.equal(retrieved.checkedAt, checkedAt);
+
+  const preferred = checkpointForArtist(
+    { artists: [artist], checkedAt: '2020-01-01T00:00:00.000Z', sources: [] },
+    artist,
+    { checkedAt, sources },
+  );
+  assert.equal(preferred.checkedAt, checkedAt);
+  assert.equal(preferred.sources, sources);
+
+  const heldLineage = checkpointForArtist({
+    artists: [artist],
+    checkpoints: {
+      [artist.artistKey]: {
+        checkedAt,
+        rosterSnapshotSha256: snapshotSha256,
+        sources,
+        revision: 3,
+        freshness: 'imported-checkpoint',
+      },
+    },
+  }, artist);
+  assert.equal(heldLineage.revision, 3);
+  assert.equal(heldLineage.freshness, 'imported-checkpoint');
+  const imported = generateDefinition(artist, heldLineage);
+  assert.equal(imported.birthRecord.lineage.revision, 3);
+  assert.equal(imported.birthRecord.source.freshness, 'imported-checkpoint');
+  assert.equal(createPortableExport(artist, heldLineage).checkpoint.revision, 3);
+  assert.equal(createPortableExport(artist, heldLineage).checkpoint.freshness, 'imported-checkpoint');
+
+  const explicitLineage = checkpointForArtist({
+    artists: [artist],
+    checkpoints: {
+      [artist.artistKey]: { checkedAt, sources, revision: 3, freshness: 'imported-checkpoint' },
+    },
+  }, artist, { checkedAt, sources, revision: 2, freshness: 'browser-observation' });
+  assert.equal(explicitLineage.revision, 2);
+  assert.equal(explicitLineage.freshness, 'browser-observation');
+
+  assert.equal(CARD_ROSTER_TIMEOUT_MS, 20_000);
+  const jsx = await readFile(new URL('../src/card/CardResolve.jsx', import.meta.url), 'utf8');
+  assert.match(jsx, /MISSING_CHECKPOINT|frozen observation time/);
+  assert.match(jsx, /clearTimeout\(timeout\)/);
+  assert.doesNotMatch(jsx, /checkedAt: new Date\(\)\.toISOString\(\)/);
 });
 
 test('host stream strip accepts settlement counts and never invents them from the observation', async () => {

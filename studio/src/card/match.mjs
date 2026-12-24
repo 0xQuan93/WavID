@@ -8,6 +8,9 @@ import { handleFromArtist, resolveAudiusProfile } from './payload.mjs';
 
 const AMBIGUOUS = 'More than one roster artist matches this path. Open the card with the Audius handle.';
 
+/** Same budget as studio roster refresh and live-battle polling. */
+export const CARD_ROSTER_TIMEOUT_MS = 20_000;
+
 export function compactCardAlias(value) {
   return String(value ?? '').toLocaleLowerCase('en-US').replace(/[^a-z0-9]/g, '');
 }

@@ -110,3 +110,7 @@ Those boundaries are part of the implementation, not merely this checklist.
 - `CardResolve` accepts optional `hostStreamEquivalent` for the Spotify stream
   strip. The standalone demo leaves it empty (`Host-supplied`). The helper does
   not invent a count from the public observation.
+- `checkpointForArtist` assembles a frozen checkpoint for card, battle, and
+  studio previews. Hosts that pass only `artist` must also pass `checkpoint`
+  (or a roster with `checkedAt`). The helper never invents observation time.
+  CardResolve public/fixture loads abort after 20 seconds.
