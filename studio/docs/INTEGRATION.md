@@ -15,7 +15,7 @@ generation does not implement that complete protocol.
 
 | Module | Responsibility | Host responsibility |
 | --- | --- | --- |
-| `src/core/index.mjs` | Normalize observations, validate reconciled records, derive definitions, verify portable files | Supply observations and explicit checkpoint time; preserve original versions |
+| `src/core/index.mjs` | Normalize observations, validate reconciled records, assemble frozen checkpoints (`checkpointForArtist`), derive definitions, verify portable files | Supply observations and explicit checkpoint time; preserve original versions |
 | `src/renderer/index.ts` | React/SVG artwork at an explicit frame | Transport, visibility, reduced motion, layout and error handling |
 | `src/studio/WavIdStudio.jsx` | Embeddable studio, with collection, transport, inspector and export controls | Supply navigation, account context and any persistence |
 | `src/battle/` | Delayed live-battle observation and dual material-v1 preview | Keep the poll in the browser. Do not treat it as a checkpoint source |
@@ -140,7 +140,9 @@ or song is not evidence of an empty history.
 
 Use `normalizeRoster(artistsPayload, songsPayload, retrievedAt)` to obtain
 `artists`, `counts`, `sources`, `checkedAt`, and `snapshotSha256`. For a selected
-eligible artist, create the checkpoint as follows:
+eligible artist, create the checkpoint as follows (or call
+`checkpointForArtist(snapshot, artist)` when the snapshot already carries those
+fields):
 
 ```js
 const checkpoint = {
@@ -300,13 +302,14 @@ export function ScanRoute() {
   return <CardScan onResolve={(card) => router.push(card.cardPath)} />;
 }
 
-export function CardRoute({ handle, artist, rosterSnapshot, streamEquivalent }) {
+export function CardRoute({ handle, artist, rosterSnapshot, checkpoint, streamEquivalent }) {
   const router = useRouter();
   return (
     <CardResolve
       handle={handle}
       artist={artist}
       roster={rosterSnapshot}
+      checkpoint={checkpoint}
       hostStreamEquivalent={streamEquivalent}
       onScan={() => router.push('/wavid/scan')}
     />
@@ -337,8 +340,17 @@ material still. The printed face of that same artist weaves `wavid-wave-code/1`.
 Pass `artist` or `roster` when the host already has the observation. Those
 props win, and the page does not fetch over them. `roster` uses the same
 snapshot shape as `WavIdStudio`'s `initialRoster`. A matching `artist` is
-preferred when both are set. `loadRoster({ signal })` replaces the public
-loader and must return a normalized snapshot. `hostStreamEquivalent` is
+preferred when both are set. An artist-only mount still needs a frozen
+observation time: pass `checkpoint` (`checkedAt` required; optional
+`rosterSnapshotSha256`, `sources`, `revision`, `freshness`), or put
+`checkedAt` / `snapshotSha256` / `sources` on the roster, or include
+`roster.checkpoints[artistKey]`. `checkpointForArtist` in
+`src/core/checkpoint.mjs` assembles that record. It never invents
+`checkedAt`; without a timestamp the page keeps the Audius link and shows
+why the still is missing. `loadRoster({ signal })` replaces the public
+loader and must return a normalized snapshot. Public and fixture loads
+abort after 20 seconds (`CARD_ROSTER_TIMEOUT_MS`), the same budget as
+studio refresh and live-battle polling. `hostStreamEquivalent` is
 optional settlement chrome for the stream strip; omit it when the host has
 no count.
 
@@ -346,8 +358,8 @@ When neither `artist` nor `roster` is set, `fixtureBaseUrl` still loads the
 four frozen examples first. That collection stays the fast offline path.
 If the path is absent from it, or no fixture base is set, the page calls
 `fetchPublicRoster` in `src/studio/roster.mjs` (the same public leaderboard
-loader as **Load roster**). Do not add an authenticated WaveWarz API for this
-flow.
+loader as **Load roster**), gated by `shouldFetchPublicRoster`. Do not add
+an authenticated WaveWarz API for this flow.
 
 A birth-eligible match (`eligibility.canBirth`) can draw the material-v1 still.
 An artist on the roster who is not birth-eligible keeps `eligibility.reason`

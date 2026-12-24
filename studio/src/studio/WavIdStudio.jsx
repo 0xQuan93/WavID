@@ -1,5 +1,5 @@
 import React, { Component, useEffect, useRef, useState, useMemo, useId } from 'react';
-import { generateDefinition, createPortableExport, parsePortableExport, describeProvenance, compareCheckpoints } from '../core/index.mjs';
+import { checkpointForArtist, generateDefinition, createPortableExport, parsePortableExport, describeProvenance, compareCheckpoints } from '../core/index.mjs';
 import { WavIdRenderer, usePreparedWavIdFrame } from '../renderer';
 import { Icon } from './icons';
 import { rasterize, createZip, createArtifactReceipt, downloadFile as download, filenameFor as slug } from './files.mjs';
@@ -72,17 +72,13 @@ export function WavIdStudio({ initialRoster = null, fixtureBaseUrl = './fixtures
   const anatomy = definition?.props?.anatomy;
   const stats = artist?.quickBattle || {};
   const rankedSongs = definition ? [...artist.songs].sort((a, b) => b.totalVolumeSol - a.totalVolumeSol || a.musicLink.localeCompare(b.musicLink)) : [];
-  const checkpoint = roster?.checkpoints?.[selectedKey] || {
-    rosterSnapshotSha256: roster?.snapshotSha256,
-    checkedAt: roster?.checkedAt || roster?.retrievedAt,
-    sources: roster?.sources,
-  };
+  const checkpoint = useMemo(() => checkpointForArtist(roster, artist), [roster, artist]);
 
   const {prepared, busy:renderBusy, error:renderError} = usePreparedWavIdFrame(definition?.props, frame);
   liveRef.current = {prepared, renderBusy, definition};
   const visibleFrame = prepared?.frame ?? 88;
   const evidence = useMemo(() => {if (!definition) return null;try {return describeProvenance(definition,sourceMode);} catch {return null;}}, [definition,sourceMode]);
-  const comparison = useMemo(() => {if(!baseline || !definition || baseline.artist.artistKey !== artist?.artistKey) return null;try{return compareCheckpoints(baseline,createPortableExport(artist,checkpoint));}catch{return null;}},[baseline,definition,artist,roster]);
+  const comparison = useMemo(() => {if(!baseline || !definition || !checkpoint || baseline.artist.artistKey !== artist?.artistKey) return null;try{return compareCheckpoints(baseline,createPortableExport(artist,checkpoint));}catch{return null;}},[baseline,definition,artist,checkpoint,roster]);
   const cardSpec = useMemo(() => cardFaceForArtist(artist, { publicBaseUrl: cardBaseInput, studioHash: cardStudioLink }), [artist, cardBaseInput, cardStudioLink]);
   useEffect(() => { setCardBaseInput(cardPublicBaseUrl || DEFAULT_PUBLIC_BASE_URL); }, [cardPublicBaseUrl]);
   const cooldown = Math.max(0,30-Math.floor((now-lastRefresh)/1000));
@@ -106,10 +102,14 @@ export function WavIdStudio({ initialRoster = null, fixtureBaseUrl = './fixtures
     if (!artist) return;
     const sequence = ++requestSequence.current;
     setError(''); setGeneration(null); setPlaying(false); setFrame(88);
+    if (!checkpoint) {
+      setError('Could not generate this identity: this roster snapshot has no frozen observation time.');
+      return;
+    }
     Promise.resolve().then(() => generateDefinition(artist, checkpoint)).then((result) => {
       if (sequence === requestSequence.current) {setGeneration({artist,roster,value:result});onDefinitionRef.current?.(result);}
     }).catch((err) => { if (sequence === requestSequence.current) setError(`Could not generate this identity: ${err.message}`); });
-  }, [artist, roster]);
+  }, [artist, roster, checkpoint]);
 
   useEffect(() => {
     if (!playing) return;
@@ -142,9 +142,11 @@ export function WavIdStudio({ initialRoster = null, fixtureBaseUrl = './fixtures
       if (!data.artists?.some((entry) => entry.eligibility.canBirth)) throw new Error('No eligible artists were found in these leaderboard records.');
       const focusArtist = focusArtistKey ? artists.find((entry) => entry.artistKey === focusArtistKey && entry.eligibility?.canBirth) : null;
       if (focusArtist) {
-        const held = roster?.checkpoints?.[focusArtist.artistKey] || { rosterSnapshotSha256: roster?.snapshotSha256, checkedAt: roster?.checkedAt || roster?.retrievedAt, sources: roster?.sources };
-        try { setBaseline(createPortableExport(focusArtist, held)); } catch { /* comparison stays unavailable if this snapshot cannot export */ }
-      } else if (!focusArtistKey && definition) setBaseline(createPortableExport(artist, checkpoint));
+        const held = checkpointForArtist(roster, focusArtist);
+        if (held) {
+          try { setBaseline(createPortableExport(focusArtist, held)); } catch { /* comparison stays unavailable if this snapshot cannot export */ }
+        }
+      } else if (!focusArtistKey && definition && checkpoint) setBaseline(createPortableExport(artist, checkpoint));
       setLastRefresh(Date.now());setNow(Date.now());
       setRoster(data); setSourceMode('live'); setQuery('');
       setSelectedKey((current) => chooseRefreshFocus(data.artists, { currentKey: current, focusArtistKey }));
@@ -338,7 +340,7 @@ export function WavIdStudio({ initialRoster = null, fixtureBaseUrl = './fixtures
       <div className="roster-bottom"><button className="outline-button" disabled={!!busy || cooldown>0} onClick={refreshRoster}><Icon name="refresh" size={15}/>{cooldown>0?`Refresh in ${cooldown}s`:'Load WaveWarz roster'}</button><p>Reads public leaderboard data.<br/>Your current view stays here until it loads.</p><button className="subtle-button" disabled={!!busy} onClick={() => fileRef.current.click()}>↥ Import a saved definition</button><input ref={fileRef} type="file" accept="application/json,.json" hidden onChange={importDefinition}/></div>
     </aside>
     <main className="workspace" id={`workspace-${instanceId}`} tabIndex={-1}>
-      <div className="workspace-heading"><div><span className="eyebrow">02 / THE LIVING SIGNATURE</span><h2>{artist ? nameOf(artist) : 'Opening the studio'}<span className="heading-dot">.</span></h2></div><div className="checkpoint"><span className="eyebrow">{sourceMode === 'live' ? 'OBSERVED' : 'CHECKPOINT'}</span><span>{prettyDate(checkpoint.checkedAt)}</span></div></div>
+      <div className="workspace-heading"><div><span className="eyebrow">02 / THE LIVING SIGNATURE</span><h2>{artist ? nameOf(artist) : 'Opening the studio'}<span className="heading-dot">.</span></h2></div><div className="checkpoint"><span className="eyebrow">{sourceMode === 'live' ? 'OBSERVED' : 'CHECKPOINT'}</span><span>{prettyDate(checkpoint?.checkedAt)}</span></div></div>
       <div className="feedback" aria-live="polite">{busy && <p className="busy">{busy}{exportingLoop && <button type="button" className="cancel-export" onClick={() => exportAbort.current?.abort()}>Cancel</button>}</p>}{(error||renderError) && <p className="error" role="alert">{error||renderError?.message||String(renderError)}</p>}{notice && <p className="notice">{notice}</p>}</div>
       <BattlePanel roster={roster} refreshDisabled={!!busy || cooldown>0} refreshCooldown={cooldown} onRefreshRoster={(plan) => refreshRoster(plan?.artistKey ? { focusArtistKey: plan.artistKey } : {})} />
       <div className="instrument-layout">
@@ -376,9 +378,9 @@ export function WavIdStudio({ initialRoster = null, fixtureBaseUrl = './fixtures
               <div className="integrity-label"><Icon name="check" size={15}/>{evidence?'Definition reproduced':'No definition to verify'}</div>
               <p>{evidence ? 'The source, visual rules and form agree. This observation is unsigned; it does not prove control of the artist’s account.' : 'Select an artist with reconciled song history to inspect a reproducible definition.'}</p>
               <div className="proof-chain"><span>Observed history</span><i>↓</i><span>Material-v1 rules</span><i>↓</i><span>Reproducible form</span></div>
-              <dl><dt>Artist root</dt><dd>{artist?.artistKey||'—'}</dd><dt>Observation time · UTC</dt><dd>{checkpoint.checkedAt||'—'}</dd></dl>
+              <dl><dt>Artist root</dt><dd>{artist?.artistKey||'—'}</dd><dt>Observation time · UTC</dt><dd>{checkpoint?.checkedAt||'—'}</dd></dl>
               {['source','props','material'].map(key=><div className="hash-row" key={key}><span>{key==='props'?'Definition':key}</span><button className="hash-copy" disabled={!evidence} title={evidence?.hashes[key]} onClick={()=>copyHash(evidence.hashes[key])}><code>{shortHash(evidence?.hashes[key])}</code><Icon name="copy" size={12}/><span className="sr-only">Copy {key} fingerprint</span></button></div>)}
-              <details className="source-details"><summary>Inspect source endpoints</summary>{checkpoint.sources?.map((source,index)=><a key={index} href={source.uri} target="_blank" rel="noreferrer">{source.uri.replace('https://wavewarz.info/api/public/','')}<small>Observed {prettyDate(source.retrievedAt)}</small></a>)}</details>
+              <details className="source-details"><summary>Inspect source endpoints</summary>{checkpoint?.sources?.map((source,index)=><a key={index} href={source.uri} target="_blank" rel="noreferrer">{source.uri.replace('https://wavewarz.info/api/public/','')}<small>Observed {prettyDate(source.retrievedAt)}</small></a>)}</details>
               <p>Hashes bind bytes. They are not platform signatures or artist approval.</p>
             </div>}
 
