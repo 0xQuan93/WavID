@@ -345,9 +345,11 @@ observation time: pass `checkpoint` (`checkedAt` required; optional
 `rosterSnapshotSha256`, `sources`, `revision`, `freshness`), or put
 `checkedAt` / `snapshotSha256` / `sources` on the roster, or include
 `roster.checkpoints[artistKey]`. `checkpointForArtist` in
-`src/core/checkpoint.mjs` assembles that record. It never invents
-`checkedAt`; without a timestamp the page keeps the Audius link and shows
-why the still is missing. `loadRoster({ signal })` replaces the public
+`src/core/checkpoint.mjs` assembles that record. Held per-artist
+checkpoints keep `revision` and `freshness` when those fields are present,
+so an imported definition regenerates with the same lineage. It never
+invents `checkedAt`; without a timestamp the page keeps the Audius link
+and shows why the still is missing. `loadRoster({ signal })` replaces the public
 loader and must return a normalized snapshot. Public and fixture loads
 abort after 20 seconds (`CARD_ROSTER_TIMEOUT_MS`), the same budget as
 studio refresh and live-battle polling. `hostStreamEquivalent` is

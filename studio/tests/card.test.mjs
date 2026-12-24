@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { artistKeyFromMusicLink } from '../src/battle/observe.mjs';
-import { checkpointForArtist, describeProvenance, generateDefinition, normalizeRoster } from '../src/core/index.mjs';
+import { checkpointForArtist, createPortableExport, describeProvenance, generateDefinition, normalizeRoster } from '../src/core/index.mjs';
 import { buildAnatomyCallouts, readCardIdentity, visibleCallouts } from '../src/card/callouts.mjs';
 import { cardFaceForArtist, cardFaceLayout, cardKitReadme } from '../src/card/face.mjs';
 import { formatStreamEquivalent, resolveHostStreamStrip } from '../src/card/host-metrics.mjs';
@@ -689,6 +689,35 @@ test('checkpointForArtist freezes host observation time and never invents checke
   );
   assert.equal(preferred.checkedAt, checkedAt);
   assert.equal(preferred.sources, sources);
+
+  const heldLineage = checkpointForArtist({
+    artists: [artist],
+    checkpoints: {
+      [artist.artistKey]: {
+        checkedAt,
+        rosterSnapshotSha256: snapshotSha256,
+        sources,
+        revision: 3,
+        freshness: 'imported-checkpoint',
+      },
+    },
+  }, artist);
+  assert.equal(heldLineage.revision, 3);
+  assert.equal(heldLineage.freshness, 'imported-checkpoint');
+  const imported = generateDefinition(artist, heldLineage);
+  assert.equal(imported.birthRecord.lineage.revision, 3);
+  assert.equal(imported.birthRecord.source.freshness, 'imported-checkpoint');
+  assert.equal(createPortableExport(artist, heldLineage).checkpoint.revision, 3);
+  assert.equal(createPortableExport(artist, heldLineage).checkpoint.freshness, 'imported-checkpoint');
+
+  const explicitLineage = checkpointForArtist({
+    artists: [artist],
+    checkpoints: {
+      [artist.artistKey]: { checkedAt, sources, revision: 3, freshness: 'imported-checkpoint' },
+    },
+  }, artist, { checkedAt, sources, revision: 2, freshness: 'browser-observation' });
+  assert.equal(explicitLineage.revision, 2);
+  assert.equal(explicitLineage.freshness, 'browser-observation');
 
   assert.equal(CARD_ROSTER_TIMEOUT_MS, 20_000);
   const jsx = await readFile(new URL('../src/card/CardResolve.jsx', import.meta.url), 'utf8');

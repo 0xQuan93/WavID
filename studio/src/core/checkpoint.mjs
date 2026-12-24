@@ -6,6 +6,8 @@
  * 2. per-artist `roster.checkpoints[artistKey]`
  * 3. roster snapshot fields (`checkedAt` / `retrievedAt`, `snapshotSha256`, `sources`)
  *
+ * `revision` and `freshness` are copied from the explicit checkpoint or the
+ * held per-artist record when present, so an imported lineage is preserved.
  * Never invents `checkedAt`. A missing observation time would either fail
  * validation or, if defaulted to "now", change the source commitment.
  * Returns null when no usable timestamp is available.
@@ -38,9 +40,18 @@ export function checkpointForArtist(roster = null, artist = null, checkpoint = n
     sources: pickSources(explicit?.sources, heldRecord?.sources, roster?.sources),
   };
 
-  if (explicit && Object.hasOwn(explicit, 'revision')) result.revision = explicit.revision;
-  if (explicit && Object.hasOwn(explicit, 'freshness')) result.freshness = explicit.freshness;
+  copyOwn(result, 'revision', explicit, heldRecord);
+  copyOwn(result, 'freshness', explicit, heldRecord);
   return result;
+}
+
+function copyOwn(target, key, ...records) {
+  for (const record of records) {
+    if (record && Object.hasOwn(record, key)) {
+      target[key] = record[key];
+      return;
+    }
+  }
 }
 
 function pickTimestamp(...candidates) {
