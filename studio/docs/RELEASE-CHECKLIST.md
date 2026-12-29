@@ -114,3 +114,6 @@ Those boundaries are part of the implementation, not merely this checklist.
   studio previews. Hosts that pass only `artist` must also pass `checkpoint`
   (or a roster with `checkedAt`). The helper never invents observation time.
   CardResolve public/fixture loads abort after 20 seconds.
+- Studio Vite is pinned at **8.2.6** (Rolldown ≥ 1.2.18) so LAN
+  `vite --host` card demos are not exposed to CVE-2026-140097. Default
+  `npm run dev` / `preview` remain bound to `127.0.0.1`.

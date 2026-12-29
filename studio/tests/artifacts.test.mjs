@@ -53,3 +53,14 @@ test('artifact receipt binds actual bytes, source, props and frame without claim
   const {receiptSha256,...unsigned}=receipt;assert.equal(receiptSha256,canonicalSha256(unsigned));
   await assert.rejects(()=>createArtifactReceipt({...options,size:2160}),/dimensions/);
 });
+
+test('studio Vite stays on the CVE-2026-140097 patched line for LAN --host demos', async () => {
+  const pkg = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'));
+  const lock = JSON.parse(await readFile(new URL('../package-lock.json', import.meta.url), 'utf8'));
+  assert.equal(pkg.devDependencies.vite, '8.2.6');
+  assert.equal(lock.packages['node_modules/vite']?.version, '8.2.6');
+  assert.match(lock.packages['node_modules/vite']?.dependencies?.rolldown || '', /^~1\.2\.(1[8-9]|[2-9]\d)$|^>=1\.2\.18/);
+  const rolldown = lock.packages['node_modules/rolldown']?.version || '';
+  const [major, minor, patch] = rolldown.split('.').map(Number);
+  assert.ok(major === 1 && minor === 2 && patch >= 18, `rolldown ${rolldown} must be ≥ 1.2.18`);
+});

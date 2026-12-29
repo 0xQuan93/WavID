@@ -28,6 +28,9 @@ npm run preview
 ```
 
 Stop the dev server before previewing, or use `npm run preview -- --port 18991`.
+`npm run dev` and `npm run preview` bind to `127.0.0.1`. If you expose Vite with
+`--host` for a LAN card kit, stay on Vite **8.2.6+** (see the integration guide);
+earlier 8.2.x builds are vulnerable when the dev server is network-reachable.
 Serve over HTTP locally or HTTPS when hosted; opening `index.html` directly from
 disk is unsupported. Relative build assets support paths such as `/WavID/`.
 Only `dist/` needs static hosting. There are no external fonts, analytics, or remote
