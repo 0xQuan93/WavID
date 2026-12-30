@@ -426,10 +426,13 @@ are not drawn on the card. Notices are in
 
 To try the text URL on a LAN, set the card base URL to the computer's address,
 choose the hash link, and start Vite on the network
-(`npx vite --host 0.0.0.0 --port 18990`). The kit then contains
-`http://192.168.x.x:18990/#/wavid/card/<handle>`. The in-app artwork scanner on
-that `http` address will usually be blocked; paste the link or serve the demo
-over HTTPS. A captured frame can also be chosen from the scan page with
+(`npx vite --host 0.0.0.0 --port 18990`). Require studio Vite **8.2.6** or
+newer before exposing the dev server that way: earlier 8.2.x builds (with
+Rolldown below 1.2.18) are vulnerable to CVE-2026-140097 when `--host` is set.
+`npm run dev` and `npm run preview` stay on `127.0.0.1` by default. The kit then
+contains `http://192.168.x.x:18990/#/wavid/card/<handle>`. The in-app artwork
+scanner on that `http` address will usually be blocked; paste the link or serve
+the demo over HTTPS. A captured frame can also be chosen from the scan page with
 **Use a photo of the artwork**.
 
 The card page lists Audius track permalinks already present on the observation
